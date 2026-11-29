@@ -155,3 +155,4 @@ function parse(text, ctx, picks) {
 }
 
 module.exports = { parse, norm, tokenize, cap, money, near, takeAmount, MIN, MAX };
+  
