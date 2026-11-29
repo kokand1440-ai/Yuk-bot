@@ -1,0 +1,4 @@
+{
+  "functions": { "api/bot.js": { "maxDuration": 60 } },
+  "rewrites": [ { "source": "/_blob/:id", "destination": "/api/blob?id=:id" } ]
+}
