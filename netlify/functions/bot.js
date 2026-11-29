@@ -1,7 +1,9 @@
 'use strict';
 // Telegram guruh -> Supabase. Qolip: yuk / oldim / rasxod / mijoz + yetdi, yolda, qaytdi, bekor
 const E = process.env;
-const { parse, norm: pnorm } = require('./lib/parse');
+const isBossId = id => String(E.BOSS_ID).split(',').map(s => s.trim()).includes(String(id));
+const { parse, norm: pnorm, cap: capw, tokenize: tokw, takeAmount: takeAm, MIN: AMIN } = require('./lib/parse');
+const { parseList, MAXL } = require('./lib/royxat');
 const { parseOwner, isOwnerCmd, EX: OEX } = require('./lib/owner');
 const TG = `https://api.telegram.org/bot${E.BOT_TOKEN}`;
 const REST = `${E.SUPABASE_URL}/rest/v1`;
@@ -17,6 +19,7 @@ const EX = {
   rasxod: 'rasxod yoqilgi isuzu 500000',
   mijoz: 'mijoz Ali qoqon 901234567',
 };
+const RHELP = '\n\n📋 KUNLIK ROʻYXAT:\n/royxat Qoqon Abu saxiy Isuzu\nAsadillo 3ta qop 350.000\nBobur 5 ta quti 500.000\nAbu saxiy Qoqon\nSardor 2ta qop 200 ming\n(1-qator sarlavha, ixtiyoriy; yoʻnalish sarlavhada yoki alohida qatorda yoziladi. Har mijozga alohida xabar chiqadi: 💵 oldim, 📦 berdim, ↩️ qaytdi tugmalari bilan.)';
 const HELP = `📖 QANDAY YOZILADI
 
 🚚 Yuk:
@@ -130,14 +133,21 @@ async function handle(u) {
   const chat = m.chat.id, mid = m.message_id;
   const raw = m.text.replace(/^(\/\w+)@\w+/, '$1').trim();
   if (/^\/id\b/i.test(raw)) return void (await say(chat, `Chat ID: ${chat}\nSizning ID: ${m.from.id}`, mid));
-  if (String(chat) !== String(E.GROUP_ID) && !(m.chat.type === 'private' && String(m.from.id) === String(E.BOSS_ID))) return;
+  if (String(chat) !== String(E.GROUP_ID) && !(m.chat.type === 'private' && isBossId(m.from.id))) return;
 
   const by = String(m.from.id);
   const name = [m.from.first_name, m.from.last_name].filter(Boolean).join(' ') || m.from.username || by;
-  if (/^\/(start|help|yordam)\b/i.test(raw)) return void (await say(chat, HELP, mid));
-  if (/^\/hisob\b/i.test(raw)) return void (await say(chat, '🚚 Hisob-kitob sayti:', mid, { reply_markup: { inline_keyboard: [[{ text: '🚚 Hisob-kitobni ochish', url: 'https://t.me/yuklar_hisob_bot/hisob' }]] } }));
+  if (/^\/(start|help|yordam)\b/i.test(raw)) return void (await say(chat, HELP + RHELP, mid));
+
+
+  if (/^\/hisob\b/i.test(raw)) return void (await say(chat, E.APP_LINK ? '🚚 Hisob-kitob sayti:' : '⚠️ APP_LINK sozlanmagan (Vercel > Environment Variables).', mid,
+    E.APP_LINK ? { reply_markup: { inline_keyboard: [[{ text: '🚚 Hisob-kitobni ochish', url: E.APP_LINK }]] } } : undefined));
+  const rp = m.reply_to_message;
+  if (rp && rp.from && rp.from.is_bot && /^💵 #(\d+)/.test(rp.text || '')) return payReply(m, raw, by, name, Number(RegExp.$1));
+  if (/^\/?royxat\b/i.test(raw)) return royxat(m, raw, by, name);
+
   const key = `${chat}:${mid}`;
-  const isBoss = by === String(E.BOSS_ID);
+  const isBoss = isBossId(by);
   if (isBoss && /^\/(xojayin|hojayin)\b/i.test(raw))
     return void (await say(chat, '👑 XOʻJAYIN BUYRUQLARI\n\n' + Object.values(OEX).join('\n') + '\n\nIshchi oldin "ishchi" bilan qoʻshiladi. Kommunal: elektr, gaz, suv, internet, ijara, chiqindi. Oila: oziq-ovqat, kiyim, bolalar, sogliq. Xato boʻlsa: xabarga javob qilib "bekor".', mid));
   if (isOwnerCmd(raw)) {
@@ -182,7 +192,7 @@ async function handle(u) {
     const r = x.r, no = `#${r.no}`;
     if (r.del || r.holat === 'bekor') return void (await fail(`${no} allaqachon bekor qilingan.`));
     if (kw === 'bekor') {
-      if (by !== String(r.by) && by !== String(E.BOSS_ID)) return void (await fail('Faqat yozgan odam yoki xo\'jayin bekor qila oladi.'));
+      if (by !== String(r.by) && !isBossId(by)) return void (await fail('Faqat yozgan odam yoki xo\'jayin bekor qila oladi.'));
       if (x.t === 'amal' && r.tur === 'yuk') await patch('amal', r.id, { holat: 'bekor', hol_t: Date.now(), hol_by: by });
       else await patch(x.t, r.id, { del: true, del_t: Date.now(), del_by: by });
       await jurnal(r.no, x.t, by, { amal: 'bekor' });
@@ -284,6 +294,7 @@ async function onCallback(q) {
   const ack = text => tgCall('answerCallbackQuery', { callback_query_id: q.id, text });
   const msg = q.message;
   if (!msg || String(msg.chat.id) !== String(E.GROUP_ID)) return ack();
+  if (String(q.data || '').startsWith('l:')) return onList(q, ack);
   const [, pid, idx] = String(q.data || '').split(':');
   const p = pid && (await sb(`/kutish?id=eq.${Number(pid)}&select=*`))[0];
   if (!p) return ack('Muddati tugagan, qayta yozing.');
@@ -306,6 +317,131 @@ async function onCallback(q) {
   if (!res || !res.ok) { await edit('❌ ' + ((res && res.error) || 'Tushunmadim, qayta yozing.')); return ack(); }
   await edit('✅ Tanlandi');
   await record(res, { chat: Number(p.chat), mid: Number(p.msg), by: String(p.uid), name: p.uname, key: `${p.chat}:${p.msg}` });
+  return ack();
+}
+
+// ---------- kunlik roʻyxat (har mijoz alohida xabar) ----------
+const mrk = (r, paid) => ({
+  p: paid >= Number(r.sum) ? '✅' : paid > 0 ? '½💵' : '💵',
+  g: r.holat === 'yetdi' ? '✅' : '📦',
+  r: r.holat === 'qaytdi' ? '✅' : '↩️',
+});
+function lstText(r, cname, paid) {
+  const st = [];
+  if (paid > 0) st.push(`💵 ${fmt(paid)} / ${fmt(r.sum)}`);
+  if (r.holat === 'yetdi') st.push('📦 berdi');
+  if (r.holat === 'qaytdi') st.push('↩️ qaytdi');
+  if (r.holat === 'bekor') st.push('❌ bekor');
+  return `#${r.no} · ${cname}\n${r.izoh || ''} — ${fmt(r.sum)} soʻm${r.yon ? '\n🛣 ' + r.yon : ''}${st.length ? '\n' + st.join(' · ') : ''}`;
+}
+function lstKb(r, paid) {
+  const k = mrk(r, paid);
+  return { inline_keyboard: [[
+    { text: `${k.p} oldim`, callback_data: `l:${r.no}:p` },
+    { text: `${k.g} berdim`, callback_data: `l:${r.no}:g` },
+    { text: `${k.r} qaytdi`, callback_data: `l:${r.no}:r` },
+  ]] };
+}
+async function paidOf(no) { return (await sb(`/amal?tur=eq.tolov&ref=eq.${no}&del=eq.false&select=sum`)).reduce((s, x) => s + Number(x.sum), 0); }
+async function cnameOf(id) { const c = (await sb(`/mijoz?id=eq.${id}&select=ism`))[0]; return c ? c.ism : '?'; }
+async function refreshList(chat, r, cname) {
+  if (!r.bot_msg) return;
+  const paid = await paidOf(r.no);
+  await tgCall('editMessageText', { chat_id: chat, message_id: r.bot_msg, text: lstText(r, cname, paid), reply_markup: lstKb(r, paid) });
+}
+async function sendRetry(body) {
+  for (let a = 0; a < 3; a++) {
+    const j = await tgCall('sendMessage', body);
+    if (j.ok) return j.result.message_id;
+    const w = j.parameters && j.parameters.retry_after;
+    if (!w || w > 8) return null;
+    await new Promise(z => setTimeout(z, (w + 0.3) * 1000));
+  }
+  return null;
+}
+async function royxat(m, raw, by, name) {
+  const chat = m.chat.id, mid = m.message_id;
+  const pl = parseList(raw);
+  const bad = pl.errors.length ? '\n\n❌ ' + pl.errors.join('\n❌ ') : '';
+  if (!pl.rows.length) return void (await say(chat, '📋 Roʻyxat shunday yoziladi:\n/royxat Isuzu 28-noyabr\nAsadillo 3ta qop 350.000\nBobur 5 ta quti 500.000\n\n(1-qator sarlavha, ixtiyoriy. Har qator: ism, soni, turi, xizmat haqqi)' + bad, mid));
+  const cl = (await loadCtx()).clients;
+  const hn = pnorm(pl.head).replace(/sprinter\s*(\d)/g, 'sprinter$1');
+  const vc = Object.keys(MASH).find(c => hn.includes(c)), veh = vc ? MASH[vc] : '—';
+  const hud = /abu/.test(hn) ? 'Abu Saxiy' : 'Qoʻqon';
+  const errs = [...pl.errors], items = [], fresh = [];
+  for (const r of pl.rows) {
+    const q = pnorm(r.name);
+    let hit = cl.filter(c => c.name_norm === q);
+    if (!hit.length) { const w = q.split(' '); hit = cl.filter(c => w.every(x => c.ct.some(y => y.startsWith(x)))); }
+    if (hit.length > 1) { errs.push(`"${r.name}" bir nechta mijozga mos: ${hit.slice(0, 4).map(c => c.name).join(', ')}. Toʻliq yozing.`); continue; }
+    let c = hit[0];
+    if (!c) {
+      const cr = (await sb('/mijoz', 'POST', { ism: capw(r.name), hud: r.yon ? (r.yon.startsWith('Abu') ? 'Abu Saxiy' : 'Qoʻqon') : hud, tel: '', by, t: Date.now() }, 'return=representation'))[0];
+      c = { id: cr.id, name: cr.ism, hud: cr.hud, name_norm: q, ct: q.split(' ') }; cl.push(c); fresh.push(cr.ism);
+    }
+    items.push({ r, c });
+  }
+  if (!items.length) return void (await say(chat, '❌ Hech bir qator saqlanmadi.' + (errs.length ? '\n❌ ' + errs.join('\n❌ ') : ''), mid));
+  const now = Date.now();
+  const saved = await sb('/amal?on_conflict=tg_msg', 'POST', items.map(({ r, c }, i) => ({
+    tur: 'yuk', mijoz: c.id, kimdan: c.id, tol: 'kimdan', yon: r.yon || (c.hud === 'Abu Saxiy' ? 'Abu Saxiy → Qoʻqon' : 'Qoʻqon → Abu Saxiy'), veh, sum: r.fee, sana: today(), izoh: `${r.qty} ta ${r.unit}`,
+    holat: 'yolda', hol_t: now, hol_by: by, t: now, by, by_name: name, tg_msg: `${chat}:${mid}:${i}`,
+  })), 'resolution=ignore-duplicates,return=representation');
+  if (!saved.length) return;
+  await say(chat, `📋 ${pl.head || 'Kunlik roʻyxat'} — ${saved.length} ta mijoz\n✍ ${name}${fresh.length ? '\n🆕 Yangi mijoz: ' + fresh.join(', ') : ''}${errs.length ? '\n⚠️ ' + errs.join('\n⚠️ ') : ''}${pl.extra ? `\n⚠️ Bir roʻyxatda ${MAXL} tagacha qator: oxirgi ${pl.extra} tasi saqlanmadi, alohida roʻyxat qilib yuboring.` : ''}\n\nXato boʻlsa: mijoz xabariga javob qilib "bekor" deb yozing.`, mid);
+  for (const r of saved) {
+    const cname = (cl.find(c => c.id === r.mijoz) || {}).name || '?';
+    const bm = await sendRetry({ chat_id: chat, text: lstText(r, cname, 0), reply_markup: lstKb(r, 0) });
+    if (bm) await patch('amal', r.id, { bot_msg: bm }).catch(e => console.error('bot_msg', e.message));
+    jurnal(r.no, 'amal', by, { amal: 'yaratildi', tur: 'yuk', royxat: true });
+  }
+}
+async function payReply(m, raw, by, name, no) {
+  const chat = m.chat.id, mid = m.message_id;
+  const r = (await sb(`/amal?no=eq.${no}&tur=eq.yuk&select=*`))[0];
+  if (!r || r.del) return void (await say(chat, '❌ Yozuv topilmadi.', mid));
+  const am = takeAm(tokw(raw.replace(/(\d)\.(?=\d{3}(\D|$))/g, '$1')));
+  if (!am || am.rest.length || am.amount < AMIN) return void (await say(chat, '❌ Summani raqamda yozing. Misol: 150000 yoki 150 ming', mid));
+  const left = Number(r.sum) - (await paidOf(r.no));
+  if (am.amount > left) return void (await say(chat, `❌ Qoldiq ${fmt(left)} soʻm. Undan koʻp boʻlmasin.`, mid));
+  const pr = await ins('amal', { tur: 'tolov', mijoz: r.mijoz, sum: am.amount, ref: r.no, izoh: `#${r.no}`, sana: today(), t: Date.now(), by, by_name: name, tg_msg: `${chat}:${mid}` });
+  if (!pr) return;
+  await jurnal(pr.no, 'amal', by, { amal: 'yaratildi', tur: 'tolov', ref: r.no });
+  const cname = await cnameOf(r.mijoz);
+  await refreshList(chat, r, cname);
+  await tgCall('editMessageText', { chat_id: chat, message_id: m.reply_to_message.message_id, text: `✅ ${cname}: ${fmt(am.amount)} soʻm qabul qilindi (${name})` });
+  await say(chat, `✅ #${pr.no} PUL OLINDI\n${cname}\n💰 ${fmt(am.amount)} soʻm (qoldi ${fmt(left - am.amount)})\n✍ ${name}`, mid);
+}
+async function onList(q, ack) {
+  const msg = q.message, chat = msg.chat.id, [, no, act] = String(q.data).split(':');
+  const by = String(q.from.id), name = [q.from.first_name, q.from.last_name].filter(Boolean).join(' ') || q.from.username || by;
+  const r = (await sb(`/amal?no=eq.${Number(no)}&tur=eq.yuk&select=*`))[0];
+  if (!r || r.del) return ack('Yozuv topilmadi');
+  if (r.holat === 'bekor') return ack('Bu yozuv bekor qilingan');
+  const cname = await cnameOf(r.mijoz), left = Number(r.sum) - (await paidOf(r.no));
+  const edit = text => tgCall('editMessageText', { chat_id: chat, message_id: msg.message_id, text });
+  if (act === 'g' || act === 'r') {
+    const to = act === 'g' ? 'yetdi' : 'qaytdi', nh = r.holat === to ? 'yolda' : to, b = { holat: nh, hol_t: Date.now(), hol_by: by };
+    await patch('amal', r.id, b); Object.assign(r, b);
+    jurnal(r.no, 'amal', by, { amal: 'holat', holat: nh });
+    await refreshList(chat, r, cname);
+    return ack(nh === 'yolda' ? 'Bekor qilindi: yoʻlda' : to === 'yetdi' ? '📦 Berildi' : '↩️ Qaytdi');
+  }
+  if (act === 'p') {
+    if (left <= 0) return ack('Pul toʻliq olingan');
+    await say(chat, `💵 #${r.no} ${cname}: qancha pul oldingiz? Qoldi ${fmt(left)} soʻm.\nSummani shu xabarga JAVOB qilib yozing yoki Toʻliq tugmasini bosing.`, msg.message_id,
+      { reply_markup: { inline_keyboard: [[{ text: `Toʻliq ${fmt(left)}`, callback_data: `l:${r.no}:f` }, { text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
+    return ack();
+  }
+  if (act === 'x') { await edit('❌ Bekor qilindi'); return ack(); }
+  if (act === 'f') {
+    if (left <= 0) { await edit('Pul allaqachon toʻliq olingan.'); return ack(); }
+    const pr = await ins('amal', { tur: 'tolov', mijoz: r.mijoz, sum: left, ref: r.no, izoh: `#${r.no}`, sana: today(), t: Date.now(), by, by_name: name, tg_msg: `cb:${q.id}` });
+    if (pr) await jurnal(pr.no, 'amal', by, { amal: 'yaratildi', tur: 'tolov', ref: r.no });
+    await edit(`✅ ${cname}: ${fmt(left)} soʻm qabul qilindi (${name})`);
+    await refreshList(chat, r, cname);
+    return ack('✅ Qabul qilindi');
+  }
   return ack();
 }
 
