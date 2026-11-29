@@ -75,7 +75,7 @@ module.exports = async (req, res) => {
     const b = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     const u = verify(req.headers['x-tg-init']);
     if (!u) return res.status(401).json({ error: 'Telegram orqali kiring' });
-    const uid = String(u.id), owner = uid === String(E.BOSS_ID);
+    const uid = String(u.id), owner = String(E.BOSS_ID).split(',').map(s => s.trim()).includes(uid);
     if (!owner && !(await isMember(u.id))) return res.status(403).json({ error: 'Siz guruh a\'zosi emassiz' });
     const name = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || uid;
     const c = b.c;
