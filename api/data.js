@@ -7,7 +7,7 @@ const HDR = { apikey: E.SUPABASE_KEY, Authorization: `Bearer ${E.SUPABASE_KEY}`,
 
 const COLS = {
   mijoz: 'id,ism,hud,tel,t,by,del,del_t,del_by,hist',
-  amal: 'id,no,tur,mijoz,kimdan,kimga,tol,yon,veh,sum,sana,izoh,holat,hol_t,hol_by,q_sabab,t,by,by_name,del,del_t,del_by,hist,media',
+  amal: 'id,no,tur,mijoz,kimdan,kimga,tol,yon,veh,sum,sana,izoh,holat,ref,hol_t,hol_by,q_sabab,t,by,by_name,del,del_t,del_by,hist,media',
   xarj: 'id,no,guruh,obj,tur,sum,sana,izoh,t,by,by_name,del,del_t,del_by,hist,media',
   owner_xarj: 'id,no,guruh,obj,tur,sum,sana,izoh,t,by,by_name,del,del_t,del_by,hist,media',
   owner_qarz: 'id,tur,kim,sum,sana,izoh,h,yopilgan,t,by,by_name,del,del_t,del_by,hist,media',
