@@ -341,6 +341,8 @@ function lstKb(r, paid) {
     { text: `${k.p} oldim`, callback_data: `l:${r.no}:p` },
     { text: `${k.g} berdim`, callback_data: `l:${r.no}:g` },
     { text: `${k.r} qaytdi`, callback_data: `l:${r.no}:r` },
+  ], [
+    { text: '✍️ Qisman pul', callback_data: `l:${r.no}:q` },
   ]] };
 }
 async function paidOf(no) { return (await sb(`/amal?tur=eq.tolov&ref=eq.${no}&del=eq.false&select=sum`)).reduce((s, x) => s + Number(x.sum), 0); }
@@ -437,13 +439,16 @@ async function onList(q, ack) {
   }
   if (act === 'p') {
     if (left <= 0) return ack('Pul toʻliq olingan');
-    const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-    await say(chat, `💵 #${r.no} ${esc(cname)}: qancha pul oldingiz? (qoldi ${fmt(left)} soʻm) <a href="tg://user?id=${q.from.id}">${esc(name)}</a>\nSummani yozing. Toʻliq boʻlsa: hammasi`, msg.message_id,
-      { parse_mode: 'HTML', reply_markup: { force_reply: true, selective: true, input_field_placeholder: 'Summa yoki: hammasi' } });
-    return ack();
+    const pr = await ins('amal', { tur: 'tolov', mijoz: r.mijoz, sum: left, ref: r.no, izoh: `#${r.no}`, sana: today(), t: Date.now(), by, by_name: name, tg_msg: `cb:${q.id}` });
+    if (pr) await jurnal(pr.no, 'amal', by, { amal: 'yaratildi', tur: 'tolov', ref: r.no });
+    await refreshList(chat, r, cname);
+    return ack(`✅ ${fmt(left)} soʻm olindi`);
   }
   if (act === 'q') {
-    await tgCall('editMessageText', { chat_id: chat, message_id: msg.message_id, text: `💵 #${r.no} ${cname}: summani shu xabarga JAVOB qilib yozing (qoldi ${fmt(left)} soʻm).\nMisol: 100000 yoki 100 ming`, reply_markup: { inline_keyboard: [[{ text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
+    if (left <= 0) return ack('Pul toʻliq olingan');
+    const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    await say(chat, `💵 #${r.no} ${esc(cname)}: qancha pul oldingiz? (qoldi ${fmt(left)} soʻm) <a href="tg://user?id=${q.from.id}">${esc(name)}</a>\nSummani yozing. Toʻliq boʻlsa: hammasi`, msg.message_id,
+      { parse_mode: 'HTML', reply_markup: { force_reply: true, selective: true, input_field_placeholder: 'Summani yozing (masalan 100 ming)' } });
     return ack();
   }
   if (act === 'x') { await edit('❌ Bekor qilindi'); return ack(); }
