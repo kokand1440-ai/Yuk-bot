@@ -332,7 +332,8 @@ function lstText(r, cname, paid) {
   if (r.holat === 'yetdi') st.push('📦 berdi');
   if (r.holat === 'qaytdi') st.push('↩️ qaytdi');
   if (r.holat === 'bekor') st.push('❌ bekor');
-  return `#${r.no} · ${cname}\n${r.izoh || ''} — ${fmt(r.sum)} soʻm${r.yon ? '\n🛣 ' + r.yon : ''}${st.length ? '\n' + st.join(' · ') : ''}`;
+  const pos = Number(String(r.tg_msg || '').split(':')[2]);
+  return `${Number.isFinite(pos) && String(r.tg_msg).split(':').length === 3 ? (pos + 1) + '.' : '#' + r.no + ' ·'} ${cname}\n${r.izoh || ''} — ${fmt(r.sum)} soʻm${r.yon ? '\n🛣 ' + r.yon : ''}${st.length ? '\n' + st.join(' · ') : ''}`;
 }
 function lstKb(r, paid) {
   const k = mrk(r, paid);
@@ -429,8 +430,12 @@ async function onList(q, ack) {
   }
   if (act === 'p') {
     if (left <= 0) return ack('Pul toʻliq olingan');
-    await say(chat, `💵 #${r.no} ${cname}: qancha pul oldingiz? Qoldi ${fmt(left)} soʻm.\nSummani shu xabarga JAVOB qilib yozing yoki Toʻliq tugmasini bosing.`, msg.message_id,
-      { reply_markup: { inline_keyboard: [[{ text: `Toʻliq ${fmt(left)}`, callback_data: `l:${r.no}:f` }, { text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
+    await say(chat, `💵 #${r.no} ${cname}: qancha pul oldingiz? (qoldi ${fmt(left)} soʻm)`, msg.message_id,
+      { reply_markup: { inline_keyboard: [[{ text: `Toʻliq ${fmt(left)}`, callback_data: `l:${r.no}:f` }, { text: 'Qisman', callback_data: `l:${r.no}:q` }, { text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
+    return ack();
+  }
+  if (act === 'q') {
+    await tgCall('editMessageText', { chat_id: chat, message_id: msg.message_id, text: `💵 #${r.no} ${cname}: summani shu xabarga JAVOB qilib yozing (qoldi ${fmt(left)} soʻm).\nMisol: 100000 yoki 100 ming`, reply_markup: { inline_keyboard: [[{ text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
     return ack();
   }
   if (act === 'x') { await edit('❌ Bekor qilindi'); return ack(); }
