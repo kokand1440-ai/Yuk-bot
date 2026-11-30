@@ -401,17 +401,24 @@ async function payReply(m, raw, by, name, no) {
   const chat = m.chat.id, mid = m.message_id;
   const r = (await sb(`/amal?no=eq.${no}&tur=eq.yuk&select=*`))[0];
   if (!r || r.del) return void (await say(chat, '❌ Yozuv topilmadi.', mid));
-  const am = takeAm(tokw(raw.replace(/(\d)\.(?=\d{3}(\D|$))/g, '$1')));
-  if (!am || am.rest.length || am.amount < AMIN) return void (await say(chat, '❌ Summani raqamda yozing. Misol: 150000 yoki 150 ming', mid));
   const left = Number(r.sum) - (await paidOf(r.no));
-  if (am.amount > left) return void (await say(chat, `❌ Qoldiq ${fmt(left)} soʻm. Undan koʻp boʻlmasin.`, mid));
-  const pr = await ins('amal', { tur: 'tolov', mijoz: r.mijoz, sum: am.amount, ref: r.no, izoh: `#${r.no}`, sana: today(), t: Date.now(), by, by_name: name, tg_msg: `${chat}:${mid}` });
+  const word = raw.trim().toLowerCase().replace(/[ʻʼ'’`]/g, '');
+  let amt;
+  if (['hammasi', 'hamma', 'toliq', 'tolik', 'tamom', 'full', '+'].includes(word)) amt = left;
+  else {
+    const am = takeAm(tokw(raw.replace(/(\d)\.(?=\d{3}(\D|$))/g, '$1')));
+    if (!am || am.rest.length || amt < AMIN) return void (await say(chat, '❌ Summani raqamda yozing (150000 yoki 150 ming), toʻliq boʻlsa: hammasi', mid));
+    amt = am.amount;
+  }
+  if (left <= 0) return void (await say(chat, 'Pul allaqachon toʻliq olingan.', mid));
+  if (amt > left) return void (await say(chat, `❌ Qoldiq ${fmt(left)} soʻm. Undan koʻp boʻlmasin.`, mid));
+  const pr = await ins('amal', { tur: 'tolov', mijoz: r.mijoz, sum: amt, ref: r.no, izoh: `#${r.no}`, sana: today(), t: Date.now(), by, by_name: name, tg_msg: `${chat}:${mid}` });
   if (!pr) return;
   await jurnal(pr.no, 'amal', by, { amal: 'yaratildi', tur: 'tolov', ref: r.no });
   const cname = await cnameOf(r.mijoz);
   await refreshList(chat, r, cname);
-  await tgCall('editMessageText', { chat_id: chat, message_id: m.reply_to_message.message_id, text: `✅ ${cname}: ${fmt(am.amount)} soʻm qabul qilindi (${name})` });
-  await say(chat, `✅ #${pr.no} PUL OLINDI\n${cname}\n💰 ${fmt(am.amount)} soʻm (qoldi ${fmt(left - am.amount)})\n✍ ${name}`, mid);
+  await tgCall('editMessageText', { chat_id: chat, message_id: m.reply_to_message.message_id, text: `✅ ${cname}: ${fmt(amt)} soʻm qabul qilindi (${name})` });
+  await say(chat, `✅ #${pr.no} PUL OLINDI\n${cname}\n💰 ${fmt(amt)} soʻm (qoldi ${fmt(left - amt)})\n✍ ${name}`, mid);
 }
 async function onList(q, ack) {
   const msg = q.message, chat = msg.chat.id, [, no, act] = String(q.data).split(':');
@@ -430,8 +437,9 @@ async function onList(q, ack) {
   }
   if (act === 'p') {
     if (left <= 0) return ack('Pul toʻliq olingan');
-    await say(chat, `💵 #${r.no} ${cname}: qancha pul oldingiz? (qoldi ${fmt(left)} soʻm)`, msg.message_id,
-      { reply_markup: { inline_keyboard: [[{ text: `Toʻliq ${fmt(left)}`, callback_data: `l:${r.no}:f` }, { text: 'Qisman', callback_data: `l:${r.no}:q` }, { text: '❌ Bekor', callback_data: `l:${r.no}:x` }]] } });
+    const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    await say(chat, `💵 #${r.no} ${esc(cname)}: qancha pul oldingiz? (qoldi ${fmt(left)} soʻm) <a href="tg://user?id=${q.from.id}">${esc(name)}</a>\nSummani yozing. Toʻliq boʻlsa: hammasi`, msg.message_id,
+      { parse_mode: 'HTML', reply_markup: { force_reply: true, selective: true, input_field_placeholder: 'Summa yoki: hammasi' } });
     return ack();
   }
   if (act === 'q') {
